@@ -1,0 +1,8 @@
+.pio/
+.pio-core/
+.venv/
+
+*.elf
+*.map
+
+/Navidrome/
