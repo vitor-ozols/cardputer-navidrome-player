@@ -427,8 +427,6 @@ void screenInit(const char* title, const char* hint) {
 void setScreensSleeping(bool sleeping) {
   g_screensSleeping = sleeping;
   if (sleeping) {
-    AppDisplay.fillScreen(TFT_BLACK);
-    M5Cardputer.Display.fillScreen(TFT_BLACK);
     AppDisplay.setBrightness(0);
     M5Cardputer.Display.setBrightness(0);
     return;
@@ -473,7 +471,7 @@ bool handleGlobalShortcut(char c) {
 
 char pollChar() {
   M5Cardputer.update();
-  updateStatusPanel(false);
+  if (!g_screensSleeping) updateStatusPanel(false);
   if (!M5Cardputer.Keyboard.isChange() || !M5Cardputer.Keyboard.isPressed()) return 0;
   auto st = M5Cardputer.Keyboard.keysState();
   char c = 0;
@@ -491,6 +489,7 @@ char pollChar() {
       break;
     }
   }
+  if (g_screensSleeping && c != '0') return 0;
   if (c && handleGlobalShortcut(c)) return 0;
   return c;
 }
@@ -880,6 +879,7 @@ void showMessage(const char* title, const String& body, uint16_t color) {
 }
 
 void updateStatusPanel(bool force) {
+  if (g_screensSleeping) return;
   if (!force && millis() - g_lastStatusRefresh < 400) return;
   g_lastStatusRefresh = millis();
   auto& d = M5Cardputer.Display;
@@ -1473,10 +1473,21 @@ void openQueue() {
 void openNowPlaying() {
   int lastIndex = -99;
   int lastVolume = -1;
+  bool lastShuffle = false;
+  bool lastRepeatAll = true;
+  bool lastRepeatOne = false;
+  bool lastStarred = false;
+  bool baseDrawn = false;
   unsigned long lastDraw = 0;
   while (true) {
-    if (millis() - lastDraw >= 80 || lastIndex != g_playback.currentIndex || lastVolume != g_cfg.volume) {
-      screenInit("Tocando", "[ ] faixa  -/+ vol  Enter restart");
+    bool trackChanged = lastIndex != g_playback.currentIndex;
+    bool infoChanged = trackChanged || lastVolume != g_cfg.volume || lastShuffle != g_playback.shuffle ||
+                       lastRepeatAll != g_playback.repeatAll || lastRepeatOne != g_playback.repeatOne ||
+                       (g_playback.currentIndex >= 0 && g_playback.currentIndex < (int)g_playback.queue.size() &&
+                        lastStarred != g_playback.queue[g_playback.currentIndex].starred);
+
+    if (!baseDrawn || infoChanged) {
+      screenInit("Tocando", "[ ] faixa  -/+ vol  0 tela");
       AppDisplay.setTextSize(2);
       AppDisplay.setTextColor(C_FG, C_BG);
       AppDisplay.setCursor(4, BODYY);
@@ -1498,12 +1509,25 @@ void openNowPlaying() {
                           g_playback.repeatOne ? "Rpt1" : (g_playback.repeatAll ? "RptAll" : "RptOff"));
         AppDisplay.setCursor(4, BODYY + 74);
         AppDisplay.print(song.starred ? "Favorita" : "Nao favorita");
+      } else {
+        AppDisplay.print("Nada tocando");
+      }
+      int barsX = 10;
+      int barsY = BODYY + 92;
+      int barsW = DW - 20;
+      int barsH = 92;
+      AppDisplay.drawRoundRect(barsX, barsY, barsW, barsH, 6, 0x2945);
+      baseDrawn = true;
+    }
 
-        int barsX = 10;
-        int barsY = BODYY + 92;
-        int barsW = DW - 20;
-        int barsH = 92;
-        AppDisplay.drawRoundRect(barsX, barsY, barsW, barsH, 6, 0x2945);
+    if (millis() - lastDraw >= 80) {
+      int barsX = 10;
+      int barsY = BODYY + 92;
+      int barsW = DW - 20;
+      int barsH = 92;
+      AppDisplay.fillRect(barsX + 1, barsY + 1, barsW - 2, barsH - 2, C_BG);
+      AppDisplay.drawRoundRect(barsX, barsY, barsW, barsH, 6, 0x2945);
+      if (g_playback.currentIndex >= 0 && g_playback.currentIndex < (int)g_playback.queue.size()) {
         int count = 18;
         int gap = 3;
         int barWidth = (barsW - 16 - ((count - 1) * gap)) / count;
@@ -1516,11 +1540,16 @@ void openNowPlaying() {
           int y = barsY + barsH - 8 - h;
           AppDisplay.fillRoundRect(x, y, barWidth, h, 2, color);
         }
-      } else {
-        AppDisplay.print("Nada tocando");
       }
+
       lastIndex = g_playback.currentIndex;
       lastVolume = g_cfg.volume;
+      lastShuffle = g_playback.shuffle;
+      lastRepeatAll = g_playback.repeatAll;
+      lastRepeatOne = g_playback.repeatOne;
+      if (g_playback.currentIndex >= 0 && g_playback.currentIndex < (int)g_playback.queue.size()) {
+        lastStarred = g_playback.queue[g_playback.currentIndex].starred;
+      }
       lastDraw = millis();
     }
 
